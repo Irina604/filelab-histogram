@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Тема 08: Поиск по гистограмме</title>
+  <style>
+    body { font-family: sans-serif; max-width: 800px; margin: 2em auto; padding: 0 1em; }
+    fieldset { margin-bottom: 1em; padding: 1em; border: 1px solid #ccc; }
+    table { border-collapse: collapse; width: 100%; margin-top: 1em; }
+    th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }
+    .err { color: red; }
+    button { font-size: 1em; padding: 5px 10px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Тема 08: Поиск похожих изображений</h1>
+
+  <fieldset>
+    <legend>Новое задание</legend>
+    
+    <p>
+      <label><b>Шаг 1. Запрос (1 файл):</b></label><br>
+      <input type="file" id="queryFile" accept="image/png">
+    </p>
+
+    <p>
+      <label><b>Шаг 2. Кандидаты (до 9 файлов):</b></label><br>
+      <input type="file" id="candidateInput" accept="image/png">
+      <button type="button" id="addCandidate">Добавить кандидата</button>
+    </p>
+
+    <div id="candidateList" style="margin-bottom: 1em; color: #555; background: #f9f9f9; padding: 10px;">
+      <i>Кандидаты не добавлены</i>
+    </div>
+
+    <button id="send" style="background: #4CAF50; color: white; border: none; padding: 10px 20px;">Отправить задание</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>Результат</legend>
+    <p>
+      <label><b>Загрузить задание по ID:</b></label><br>
+      <input type="text" id="loadId" placeholder="Вставьте ID задания" style="width: 300px;">
+      <button type="button" id="loadJob">Загрузить</button>
+    </p>
+    <hr>
+    <div>ID задания: <span id="jobId">—</span></div>
+    <div>Статус: <span id="state">—</span></div>
+    <div class="err" id="error"></div>
+    <button id="refresh">Обновить статус</button>
+    <div id="results"></div>
+    <table id="ranking" style="display:none">
+      <thead><tr><th>rank</th><th>name</th><th>distance</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </fieldset>
+
+  <script>
+    const filesEl = document.getElementById('queryFile');
+    const sendEl = document.getElementById('send');
+    const refreshEl = document.getElementById('refresh');
+    const jobIdEl = document.getElementById('jobId');
+    const stateEl = document.getElementById('state');
+    const errorEl = document.getElementById('error');
+    const resultsEl = document.getElementById('results');
+    const rankingEl = document.getElementById('ranking');
+    
+    let currentId = null;
+    let candidates = []; // Массив для хранения кандидатов
+
+    // --- ЛОГИКА ДОБАВЛЕНИЯ КАНДИДАТОВ ---
+    document.getElementById('addCandidate').addEventListener('click', () => {
+      errorEl.textContent = '';
+      const input = document.getElementById('candidateInput');
+      
+      if (!input.files || input.files.length === 0) {
+        errorEl.textContent = 'Сначала выберите файл для кандидата';
+        return;
+      }
+      
+      const file = input.files[0];
+      
+      if (candidates.length >= 9) {
+        errorEl.textContent = 'Максимум 9 кандидатов';
+        return;
+      }
+      
+      // Проверка на дубликат
+      if (candidates.some(c => c.name === file.name && c.size === file.size)) {
+        errorEl.textContent = 'Этот файл уже добавлен';
+        return;
+      }
+      
+      candidates.push(file);
+      renderCandidates();
+      input.value = ''; // Очищаем поле ввода
+    });
+
+    function renderCandidates() {
+      const list = document.getElementById('candidateList');
+      if (candidates.length === 0) {
+        list.innerHTML = '<i>Кандидаты не добавлены</i>';
+        return;
+      }
+      
+      let html = '<b>Добавленные кандидаты:</b><ul style="margin: 5px 0;">';
+      candidates.forEach((c, i) => {
+        html += `<li>${c.name} (${Math.round(c.size / 1024)} КБ)</li>`;
+      });
+      html += '</ul>';
+      list.innerHTML = html;
+    }
+
+    // --- ЛОГИКА ОТПРАВКИ ---
+    async function sendJob() {
+      errorEl.textContent = '';
+      const queryFile = document.getElementById('queryFile').files[0];
+
+      if (!queryFile) {
+        errorEl.textContent = 'Выберите файл-запрос (Шаг 1)';
+        return;
+      }
+      if (candidates.length === 0) {
+        errorEl.textContent = 'Добавьте хотя бы одного кандидата (Шаг 2)';
+        return;
+      }
+
+      const data = new FormData();
+      data.append('files', queryFile);
+      for (const f of candidates) data.append('files', f);
+      data.append('params', '{}');
+
+      try {
+        const res = await fetch('/api/jobs', { method: 'POST', body: data });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.message || 'Ошибка отправки');
+        
+        currentId = body.id;
+        jobIdEl.textContent = currentId;
+        stateEl.textContent = body.state;
+        
+        candidates = [];
+        renderCandidates();
+        
+        await refreshStatus();
+      } catch (e) { errorEl.textContent = e.message; }
+    }
+
+    // --- ОБНОВЛЕНИЕ СТАТУСА ---
+    async function refreshStatus() {
+      if (!currentId) return;
+      errorEl.textContent = '';
+      try {
+        const res = await fetch(`/api/jobs/${currentId}`);
+        const j = await res.json();
+        stateEl.textContent = j.state;
+        if (j.error) errorEl.textContent = `${j.error.code}: ${j.error.message}`;
+        
+        resultsEl.innerHTML = '';
+        for (const r of j.results || []) {
+          const a = document.createElement('a');
+          a.href = r.url; a.textContent = `Скачать ${r.name}`; a.download = r.name;
+          const p = document.createElement('div'); p.appendChild(a); resultsEl.appendChild(p);
+        }
+
+        const tbody = rankingEl.querySelector('tbody');
+        tbody.innerHTML = '';
+        if (j.summary && j.summary.ranking) {
+          rankingEl.style.display = '';
+          for (const row of j.summary.ranking) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td>${row.rank}</td><td>${row.name}</td><td>${row.distance}</td>`;
+            tbody.appendChild(tr);
+          }
+        } else {
+          rankingEl.style.display = 'none';
+        }
+      } catch (e) { errorEl.textContent = e.message; }
+    }
+
+    sendEl.onclick = sendJob;
+    refreshEl.onclick = refreshStatus;
+        document.getElementById('loadJob').onclick = () => {
+      const id = document.getElementById('loadId').value.trim();
+      if (!id) {
+        alert('Введите ID задания');
+        return;
+      }
+      currentId = id;
+      jobIdEl.textContent = id;
+      refreshStatus();
+    };
+  </script>
+</body>
+</html
+>
