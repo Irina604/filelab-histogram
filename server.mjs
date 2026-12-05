@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import express from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +20,7 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', version: VERSION, topic: '08' });
 });
 
-app.post('/api/jobs', upload.array('files', 10), (req, res) => {
+app.post('/api/jobs', upload.array('files', 10), async (req, res) => {
   try {
     const files = req.files || [];
     if (files.length < 2) return res.status(400).json({ message: 'Нужно минимум 2 файла' });
@@ -27,14 +28,8 @@ app.post('/api/jobs', upload.array('files', 10), (req, res) => {
 
     const totalSize = files.reduce((s, f) => s + f.size, 0);
     if (totalSize > 50 * 1024 * 1024) return res.status(413).json({ message: 'Суммарный размер превышает 50 МБ' });
-
-    const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    for (const f of files) {
-      if (f.size < 8 || !f.buffer.subarray(0, 8).equals(PNG_SIG)) {
-        return res.status(400).json({ message: `Файл ${f.originalname} не является PNG` });
-      }
-    }
-        // Проверка params
+    
+       
     let params = {};
     if (req.body.params) {
       try {
@@ -43,7 +38,33 @@ app.post('/api/jobs', upload.array('files', 10), (req, res) => {
         return res.status(400).json({ message: 'params is not valid JSON' });
       }
     }
+    const allowedKeys = []; // В теме 08 допустимых параметров нет
+    for (const key of Object.keys(params)) {
+      if (!allowedKeys.includes(key)) {
+        return res.status(400).json({ message: `Неизвестный параметр: ${key}` });
+      }
+    }
+  
+    const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const f of files) {
+      if (f.size < 8 || !f.buffer.subarray(0, 8).equals(PNG_SIG)) {
+        return res.status(400).json({ message: `Файл ${f.originalname} не является PNG` });
+      }
+    }
+        
+    for (const f of files) {
+      try {
+        const metadata = await sharp(f.buffer).metadata();
+        const pixels = metadata.width * metadata.height;
+        if (pixels > 4_000_000) {
+          return res.status(400).json({ message: `Файл ${f.originalname} превышает лимит 4 млн пикселей` });
+        }
+      } catch (e) {
+        return res.status(400).json({ message: `Не удалось прочитать изображение ${f.originalname}` });
+      }
+    }
     
+
     const jobId = randomUUID();
     const jobDir = join(DATA_DIR, 'jobs', jobId);
     const inDir = join(jobDir, 'in');

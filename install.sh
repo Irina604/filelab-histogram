@@ -17,19 +17,22 @@ install -d -m 755 -o root -g root /var/www/filelab
 install -d -m 750 -o filelab -g filelab /var/lib/filelab
 install -d -m 750 -o filelab -g filelab /var/lib/filelab/db
 
+
 # 3. Копируем код
-cp -r /home/irina/demo/server.mjs /home/irina/demo/worker.mjs /home/irina/demo/package.json /opt/filelab/
+cp -r /home/irina/demo/server.mjs /home/irina/demo/worker.mjs /home/irina/demo/package.json /home/irina/demo/package-lock.json /opt/filelab/
 cp -r /home/irina/demo/lib /opt/filelab/
 cp -r /home/irina/filelab-hist/lib/* /opt/filelab/lib/
 cp -r /home/irina/demo/public/* /var/www/filelab/ 2>/dev/null || true
 
-# 4. Копируем node_modules
-cp -r /home/irina/demo/node_modules /opt/filelab/
+# 4. Устанавливаем зависимости на чистой машине
+cd /opt/filelab
+npm ci --omit=dev
 
-# 5. Права
+# 5. Права (владелец root)
 chown -R root:root /opt/filelab /var/www/filelab
 chmod -R u+rwX,go+rX,go-w /opt/filelab /var/www/filelab
 chown -R filelab:filelab /var/lib/filelab
+
 
 # 6. Файл с настройками
 cat > /etc/filelab.env << 'EOF'
