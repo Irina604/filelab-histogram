@@ -24,11 +24,6 @@ function pickJob() {
 }
 
 async function processJob(jobId) {
-  const delay = Number(process.env.TEST_DELAY_MS || 0);
-if (delay > 0) {
-  console.log(JSON.stringify({ event: 'test-delay', jobId, ms: delay }));
-  await new Promise(r => setTimeout(r, delay));
-}
   const files = db.prepare(`SELECT idx, role, name, internal_path FROM files WHERE job_id=? ORDER BY idx`).all(jobId);
   const outDir = join(DATA_DIR, 'jobs', jobId, 'out');
   const payload = { jobId, outDir, files: files.map(f => ({ name: f.name, path: f.internal_path })) };
@@ -76,28 +71,15 @@ if (delay > 0) {
   });
 }
 
-const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY || 1);
-let activeJobs = 0;
-
 async function loop() {
   while (true) {
-    if (activeJobs >= CONCURRENCY) {
-      await new Promise(r => setTimeout(r, 100)); // ждём освобождения слота
-      continue;
-    }
     const job = pickJob();
     if (job) {
-      activeJobs++;
-      // Запускаем обработку БЕЗ await, чтобы не блокировать цикл
-      processJob(job.id)
-        .catch(console.error)
-        .finally(() => { activeJobs--; });
+      await processJob(job.id);
     } else {
       await new Promise(r => setTimeout(r, 1000));
     }
   }
 }
+
 loop().catch(console.error);
-
-
-
