@@ -71,15 +71,26 @@ async function processJob(jobId) {
   });
 }
 
+const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY || 1);
+let activeJobs = 0;
+
 async function loop() {
   while (true) {
+    if (activeJobs >= CONCURRENCY) {
+      await new Promise(r => setTimeout(r, 100));
+      continue;
+    }
     const job = pickJob();
     if (job) {
-      await processJob(job.id);
+      activeJobs++;
+      processJob(job.id)
+        .catch(console.error)
+        .finally(() => { activeJobs--; });
     } else {
       await new Promise(r => setTimeout(r, 1000));
     }
   }
 }
+loop().catch(console.error);
 
 loop().catch(console.error);
