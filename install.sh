@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+SOURCE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 if [[ ${EUID} -ne 0 ]]; then
   echo 'Запустите скрипт через sudo: sudo bash install.sh' >&2
@@ -19,11 +20,9 @@ install -d -m 750 -o filelab -g filelab /var/lib/filelab/db
 
 
 # 3. Копируем код
-cp -r /home/irina/demo/server.mjs /home/irina/demo/worker.mjs /home/irina/demo/package.json /home/irina/demo/package-lock.json /opt/filelab/
-cp -r /home/irina/demo/lib /opt/filelab/
-cp -r /home/irina/filelab-hist/lib/* /opt/filelab/lib/
-cp -r /home/irina/demo/public/* /var/www/filelab/ 2>/dev/null || true
-
+cp -r "$SOURCE_DIR/server.mjs" "$SOURCE_DIR/worker.mjs" "$SOURCE_DIR/package.json" "$SOURCE_DIR/package-lock.json" /opt/filelab/
+cp -r "$SOURCE_DIR/lib" /opt/filelab/
+cp -r "$SOURCE_DIR/public"/* /var/www/filelab/
 # 4. Устанавливаем зависимости на чистой машине
 cd /opt/filelab
 npm ci --omit=dev
@@ -43,5 +42,17 @@ EOF
 
 # 7. Версия
 echo "1.0.0" > /opt/filelab/VERSION
+
+# 8. Настройка служб и Nginx
+cp "$SOURCE_DIR/deploy/filelab-api.service" /etc/systemd/system/filelab-api.service
+cp "$SOURCE_DIR/deploy/filelab-worker.service" /etc/systemd/system/filelab-worker.service
+cp "$SOURCE_DIR/deploy/filelab" /etc/nginx/sites-available/filelab
+ln -sfn /etc/nginx/sites-available/filelab /etc/nginx/sites-enabled/filelab
+rm -f /etc/nginx/sites-enabled/default
+
+# 9. Запуск служб
+systemctl daemon-reload
+systemctl enable --now filelab-api filelab-worker nginx
+systemctl reload nginx
 
 echo "Файлы установлены."
